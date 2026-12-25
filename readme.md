@@ -64,6 +64,19 @@ Small, self-contained Python scripts I wrote while learning [LangChain](https://
 - **Pydantic**: you need validation, default values, or automatic type conversion (for example, `'31'` becoming `31`).
 - **JSON Schema**: the schema has to work across languages, or you don't want Python-specific dependencies.
 
+> **Note: how `with_structured_output` works**
+>
+> `with_structured_output` gets structured data from the model in one of two ways, chosen with the `method` argument:
+>
+> - **`function_calling`**: the schema is sent as a tool or function definition, and the model replies with a tool call whose arguments match it. This is the usual choice for OpenAI models, and Claude also relies on tool calling.
+> - **`json_mode`**: the model is told to reply with plain JSON, which is then parsed. This suits models that support a JSON output mode, such as Gemini and many local models.
+>
+> ```python
+> structured_model = model.with_structured_output(Review, method="json_mode")
+> ```
+>
+> Newer OpenAI integrations also support `method="json_schema"` (native structured outputs). Not every model supports every method, so check your provider's integration docs.
+
 ## Setup
 
 ### 1. Create a virtual environment
