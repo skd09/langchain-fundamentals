@@ -1,1 +1,131 @@
-### Langchain Fundamentals
+# LangChain Fundamentals
+
+Small, self-contained Python scripts I wrote while learning [LangChain](https://python.langchain.com/). Each folder covers one core concept, and the numbered files build on each other.
+
+## Topics
+
+| # | Folder | What it covers |
+|---|--------|----------------|
+| 1 | [`1.langchain-models`](1.langchain-models) | LLMs, chat models, and embedding models from several providers |
+| 2 | [`2.langchain-prompts`](2.langchain-prompts) | Prompt templates, chat messages, chat history, and a Streamlit UI |
+| 3 | [`3.langchain-outputs`](3.langchain-outputs) | Structured output with TypedDict, Pydantic, and JSON Schema |
+
+### 1. Models — `1.langchain-models/`
+
+**`1.llms/`**
+- `1_llm_demo.py`: a plain text-completion LLM (`OpenAI`, `gpt-3.5-turbo-instruct`)
+
+**`2.chat-models/`**: the same question sent to different providers
+- `1_chatmodel_openai.py`: `ChatOpenAI` (GPT-4o) with `temperature` and `max_completion_tokens`
+- `2_chatmodel_anthropic.py`: `ChatAnthropic` (Claude)
+- `3_chatmodel_google.py`: `ChatGoogleGenerativeAI` (Gemini)
+- `4_chatmodel_hf_api.py`: Hugging Face Inference API via `HuggingFaceEndpoint`
+- `5_chatmodel_hf_local.py`: a Hugging Face model run locally with `HuggingFacePipeline`
+- `6_chatmodel_hf_ollama.py`: a local model through Ollama (`ChatOllama`)
+
+**`3.embedded-models/`**
+- `1_embedding_openai_query.py`: embed a single query with `OpenAIEmbeddings`
+- `2_embedding_openai_docs copy.py`: embed a list of documents
+- `3_embedding_hf_local.py`: local embeddings with `sentence-transformers/all-MiniLM-L6-v2`
+- `4_document_similarity.py`: semantic search, finding the document closest to a query with cosine similarity (OpenAI)
+- `5_document_similarity_local.py`: the same search using local Hugging Face embeddings
+
+### 2. Prompts — `2.langchain-prompts/`
+
+- `prompt_generator.py`: builds a research-paper summary `PromptTemplate` and saves it to `template.json`
+- `prompt_template.py`: a Streamlit "Research Tool" that loads `template.json` with `load_prompt` and runs `template | model` as a chain
+- `prompt_ui.py`: a minimal Streamlit prompt UI (work in progress)
+- `messages.py`: `SystemMessage`, `HumanMessage`, and `AIMessage`
+- `chatbot.py`: a terminal chatbot that keeps the conversation history (type `exit` to quit)
+- `chat_prompt_template.py`: `ChatPromptTemplate` with variables in the system and human messages
+- `message_placeholder.py`: `MessagesPlaceholder` for adding past chat history (from `chat_history.txt`) to a prompt
+
+### 3. Output Parsing — `3.langchain-outputs/1.structured/`
+
+- `typeddict_demo.py`: `TypedDict` basics
+- `pydantic_demo.py`: Pydantic models with validation, defaults, `EmailStr`, and type coercion
+- `json_schema.json`: an example JSON Schema
+- `with_structured_output_typeddict.py`: pull structured data out of a product review using a `TypedDict` schema
+- `with_structured_output_pydantic.py`: the same task with a Pydantic schema
+- `with_structured_output_json.py`: the same task with a raw JSON Schema
+
+#### When to use what
+
+| Feature | TypedDict | Pydantic | JSON Schema |
+|---------|:---------:|:--------:|:-----------:|
+| Basic structure | ✅ | ✅ | ✅ |
+| Type enforcement | ✅ | ✅ | ✅ |
+| Data validation | ❌ | ✅ | ✅ |
+| Default values | ❌ | ✅ | ❌ |
+| Automatic conversion | ❌ | ✅ | ❌ |
+| Cross-language compatibility | ❌ | ❌ | ✅ |
+
+- **TypedDict**: you only need type hints for structure and don't need validation.
+- **Pydantic**: you need validation, default values, or automatic type conversion (for example, `'31'` becoming `31`).
+- **JSON Schema**: the schema has to work across languages, or you don't want Python-specific dependencies.
+
+## Setup
+
+### 1. Create a virtual environment
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+```
+
+### 2. Install the dependencies
+
+```bash
+pip install -r requirements.txt
+pip install streamlit            # needed for the Streamlit apps in 2.langchain-prompts
+```
+
+### 3. Add your API keys
+
+Copy the example file and fill in the keys for the providers you plan to use:
+
+```bash
+cp .env.example .env
+```
+
+```env
+OPENAI_API_KEY=...
+ANTHROPIC_API_KEY=...
+GOOGLE_GENAI_API_KEY=...
+HUGGINGFACEHUB_API_TOKEN=...
+```
+
+`.env` holds secrets, so keep it out of git.
+
+### 4. (Optional) Set up Ollama for local models
+
+Most of the prompt and output examples use a local model through [Ollama](https://ollama.com/), so they need no API key:
+
+```bash
+ollama pull qwen3:4b-instruct
+```
+
+## Running the examples
+
+Run a script from inside its own folder. Some scripts read files with relative paths, such as `template.json` and `chat_history.txt`.
+
+```bash
+cd 1.langchain-models/2.chat-models
+python 1_chatmodel_openai.py
+
+cd 2.langchain-prompts
+python prompt_generator.py           # creates template.json
+streamlit run prompt_template.py     # opens the Research Tool in your browser
+
+cd 3.langchain-outputs/1.structured
+python with_structured_output_pydantic.py
+```
+
+## Tech Stack
+
+- **LangChain**: `langchain`, `langchain-core`
+- **Providers**: OpenAI, Anthropic, Google Gemini, Hugging Face, Ollama
+- **Embeddings and similarity**: `sentence-transformers`, `scikit-learn`, `numpy`
+- **Validation**: `pydantic`
+- **UI**: `streamlit`
+- **Config**: `python-dotenv`
