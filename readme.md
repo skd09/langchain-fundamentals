@@ -8,7 +8,7 @@ Small, self-contained Python scripts I wrote while learning [LangChain](https://
 |---|--------|----------------|
 | 1 | [`1.langchain-models`](1.langchain-models) | LLMs, chat models, and embedding models from several providers |
 | 2 | [`2.langchain-prompts`](2.langchain-prompts) | Prompt templates, chat messages, chat history, and a Streamlit UI |
-| 3 | [`3.langchain-outputs`](3.langchain-outputs) | Structured output with TypedDict, Pydantic, and JSON Schema |
+| 3 | [`3.langchain-outputs`](3.langchain-outputs) | Structured output (TypedDict, Pydantic, JSON Schema) and output parsers |
 
 ### 1. Models — `1.langchain-models/`
 
@@ -40,7 +40,9 @@ Small, self-contained Python scripts I wrote while learning [LangChain](https://
 - `chat_prompt_template.py`: `ChatPromptTemplate` with variables in the system and human messages
 - `message_placeholder.py`: `MessagesPlaceholder` for adding past chat history (from `chat_history.txt`) to a prompt
 
-### 3. Output Parsing — `3.langchain-outputs/1.structured/`
+### 3. Outputs — `3.langchain-outputs/`
+
+#### 3.1 Structured output — `1.structured/`
 
 - `typeddict_demo.py`: `TypedDict` basics
 - `pydantic_demo.py`: Pydantic models with validation, defaults, `EmailStr`, and type coercion
@@ -77,6 +79,25 @@ Small, self-contained Python scripts I wrote while learning [LangChain](https://
 >
 > Newer OpenAI integrations also support `method="json_schema"` (native structured outputs). Not every model supports every method, so check your provider's integration docs.
 
+#### 3.2 Output parsers — `2.output-parsers/`
+
+Output parsers turn a model's raw text reply into a usable format, such as a string, a dict or a Pydantic object. Unlike `with_structured_output`, they work with **any** model, including ones without native structured output or function calling (for example, small local models in Ollama). Parsers are Runnables, so they slot straight into a chain: `prompt | model | parser`.
+
+- `str-output-parser1.py`: the problem that `StrOutputParser` solves. Two prompts are chained by hand: a detailed report, then a 5-point summary, with `.content` pulled out of the first reply manually.
+- `str-output-parser.py`: the same two-step flow as a single chain, `template1 | model | parser | template2 | model | parser`
+- `json-output-parser.py`: `JsonOutputParser` returns a Python `dict`. The format instructions from `parser.get_format_instructions()` are added to the prompt through `partial_variables`.
+- `structured-output-parser.py`: `StructuredOutputParser` with a list of `ResponseSchema` objects, so the JSON has the keys you define
+- `pydantic-output-parser.py`: `PydanticOutputParser` returns a validated Pydantic object (here, a `Person` with the rule `age > 18`)
+
+| Parser | Returns | Enforces a schema? | Validates data? |
+|--------|---------|:------------------:|:---------------:|
+| `StrOutputParser` | `str` | ❌ | ❌ |
+| `JsonOutputParser` | `dict` | ❌ (any JSON) | ❌ |
+| `StructuredOutputParser` | `dict` | ✅ (keys) | ❌ |
+| `PydanticOutputParser` | Pydantic model | ✅ | ✅ |
+
+> **Note:** `StructuredOutputParser` and `ResponseSchema` are legacy classes that now live in the `langchain-classic` package (`from langchain_classic.output_parsers.structured import ...`). For new code, prefer `PydanticOutputParser` or `with_structured_output`.
+
 ## Setup
 
 ### 1. Create a virtual environment
@@ -91,6 +112,7 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 ```bash
 pip install -r requirements.txt
 pip install streamlit            # needed for the Streamlit apps in 2.langchain-prompts
+pip install langchain-classic    # needed for structured-output-parser.py
 ```
 
 ### 3. Add your API keys
@@ -132,6 +154,9 @@ streamlit run prompt_template.py     # opens the Research Tool in your browser
 
 cd 3.langchain-outputs/1.structured
 python with_structured_output_pydantic.py
+
+cd 3.langchain-outputs/2.output-parsers
+python pydantic-output-parser.py
 ```
 
 ## Tech Stack
