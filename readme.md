@@ -9,6 +9,7 @@ Small, self-contained Python scripts I wrote while learning [LangChain](https://
 | 1 | [`1.langchain-models`](1.langchain-models) | LLMs, chat models, and embedding models from several providers |
 | 2 | [`2.langchain-prompts`](2.langchain-prompts) | Prompt templates, chat messages, chat history, and a Streamlit UI |
 | 3 | [`3.langchain-outputs`](3.langchain-outputs) | Structured output (TypedDict, Pydantic, JSON Schema) and output parsers |
+| 4 | [`4.langchain-chains`](4.langchain-chains) | Simple, sequential, parallel, and conditional chains built with LCEL |
 
 ### 1. Models — `1.langchain-models/`
 
@@ -98,6 +99,39 @@ Output parsers turn a model's raw text reply into a usable format, such as a str
 
 > **Note:** `StructuredOutputParser` and `ResponseSchema` are legacy classes that now live in the `langchain-classic` package (`from langchain_classic.output_parsers.structured import ...`). For new code, prefer `PydanticOutputParser` or `with_structured_output`.
 
+### 4. Chains — `4.langchain-chains/`
+
+A chain connects steps (prompt → model → parser → …) so that the output of one step becomes the input of the next. The chains here are built with **LCEL** (LangChain Expression Language) and the `|` pipe operator. Every component is a *Runnable*, so a whole chain runs with a single `.invoke()`.
+
+- `simple-chain.py`: **simple chain**, a single `prompt | model | parser` that generates 5 facts about a topic
+- `sequential-chain.py`: **sequential chain**, where one model's output feeds the next prompt: a detailed report, then a 5-point summary of it
+- `parallel-chain.py`: **parallel chain**. `RunnableParallel` runs two branches on the same input at once (notes and a quiz, possibly on different models), then a final chain merges them into one document.
+- `conditional-chain.py`: **conditional chain**. A classifier uses `PydanticOutputParser` to label the feedback's sentiment, then `RunnableBranch` picks the matching response chain. A `RunnableLambda` serves as the default branch.
+
+```text
+Simple:       prompt → model → parser
+
+Sequential:   prompt1 → model → parser → prompt2 → model → parser
+
+Parallel:            ┌→ notes chain ─┐
+              input ─┤               ├→ merge chain → result
+                     └→ quiz chain  ─┘
+
+Conditional:  classifier ─→ positive? → positive-response chain
+                         ├→ negative? → negative-response chain
+                         └→ otherwise → default (RunnableLambda)
+```
+
+**Key building blocks** (from `langchain_core.runnables`):
+
+| Runnable | Purpose |
+|----------|---------|
+| `RunnableParallel` | Runs several runnables on the same input and returns a dict of their results |
+| `RunnableBranch` | Takes a list of `(condition, runnable)` pairs and runs the first one whose condition is true, otherwise a default |
+| `RunnableLambda` | Wraps a plain Python function so it can be used in a chain |
+
+> **Tip:** every script ends with `chain.get_graph().print_ascii()`, which prints the chain's structure in the terminal. It needs the `grandalf` package, which is already in `requirements.txt`.
+
 ## Setup
 
 ### 1. Create a virtual environment
@@ -157,11 +191,15 @@ python with_structured_output_pydantic.py
 
 cd 3.langchain-outputs/2.output-parsers
 python pydantic-output-parser.py
+
+cd 4.langchain-chains
+python parallel-chain.py
 ```
 
 ## Tech Stack
 
-- **LangChain**: `langchain`, `langchain-core`
+- **LangChain**: `langchain`, `langchain-core` (LCEL and Runnables)
+- **Chain visualization**: `grandalf`
 - **Providers**: OpenAI, Anthropic, Google Gemini, Hugging Face, Ollama
 - **Embeddings and similarity**: `sentence-transformers`, `scikit-learn`, `numpy`
 - **Validation**: `pydantic`
