@@ -11,6 +11,8 @@ pymupdf
 wikipedia
 unstructured
 markdown
+langchain-experimental
+tiktoken
 
 # Langchain Community
 langchain-community

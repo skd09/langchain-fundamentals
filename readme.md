@@ -12,6 +12,7 @@ Small, self-contained Python scripts I wrote while learning [LangChain](https://
 | 4 | [`4.langchain-chains`](4.langchain-chains) | Simple, sequential, parallel, and conditional chains built with LCEL |
 | 5 | [`5.langchain-runnables`](5.langchain-runnables) | Why Runnables exist, a Runnable built from scratch, and LangChain's built-in Runnables |
 | 6 | [`6.langchain-document-loaders`](6.langchain-document-loaders) | Loading text, PDF, CSV, JSON, Word, Markdown, web pages, Wikipedia, and whole directories into `Document` objects; `load()` vs `lazy_load()` |
+| 7 | [`7.langchain-text-splitting`](7.langchain-text-splitting) | Length, token, text-structure, document-structure (code, Markdown, headers), and semantic splitting; chunk overlap |
 
 ### 1. Models — `1.langchain-models/`
 
@@ -321,6 +322,166 @@ for doc in loader.lazy_load():
 
 `loader_kwargs` passes arguments (such as `encoding`) to the loader used for each file.
 
+### 7. Text Splitting — `7.langchain-text-splitting/`
+
+Text splitters break large documents into smaller **chunks**. This is the step after loading in a RAG pipeline (**load → split → embed → store → retrieve**). Splitting matters because:
+
+- LLMs and embedding models have **context limits**, so a whole book won't fit
+- Smaller, focused chunks give **better embeddings and more precise retrieval**
+- Sending only the relevant chunks to the model **saves tokens**
+
+#### Scripts
+
+| Script | Splitter | How it splits |
+|--------|----------|---------------|
+| `length-based.py` | `CharacterTextSplitter` | Loads the 44-page PDF from section 6 and cuts it into 100-character chunks with `split_documents()` (1,014 chunks). `separator=''` cuts at exactly 100 characters, even mid-word. |
+| `text-structure-based.py` | `CharacterTextSplitter` | The same length-based split on a plain string with `split_text()`, to show how sentences and words get cut in half |
+| `document-structure-based.py` | `RecursiveCharacterTextSplitter` | Splits at the most natural boundary that still fits `chunk_size`: paragraphs (`\n\n`) first, then lines (`\n`), then words (`" "`), then characters. Sentences stay whole. |
+| `python-code-splitting.py` | `RecursiveCharacterTextSplitter.from_language(Language.PYTHON)` | Splits code at `class` and `def` boundaries first, so functions aren't cut in half |
+| `markdown-splitting.py` | `RecursiveCharacterTextSplitter.from_language(Language.MARKDOWN)` | Splits at headings (`#`, `##`, …), code blocks, and horizontal rules first, so each chunk starts at a section |
+| `semantic-meaning-based.py` | `SemanticChunker` (from `langchain-experimental`) | Splits where the **meaning changes**, using embeddings. See below. |
+| `token-based.py` | `TokenTextSplitter`, `RecursiveCharacterTextSplitter.from_tiktoken_encoder` | Measures `chunk_size` in **tokens** instead of characters. See below. |
+| `markdown-header-splitting.py` | `MarkdownHeaderTextSplitter` + `RecursiveCharacterTextSplitter` | Splits at headings, records them in each chunk's metadata, then splits long sections by size. See below. |
+| `chunk-overlap.py` | `RecursiveCharacterTextSplitter` | The same text with `chunk_overlap=0` and `chunk_overlap=20`, to show what overlap does. See below. |
+
+#### The four types of text splitting
+
+| Type | Splits by | Splitter | Strength | Weakness |
+|------|-----------|----------|----------|----------|
+| **Length-based** | A fixed number of characters or tokens | `CharacterTextSplitter`, `TokenTextSplitter` | Simple and fast, with predictable chunk sizes | Ignores grammar and meaning, so words and sentences get cut |
+| **Text-structure-based** | Paragraphs → lines → words → characters | `RecursiveCharacterTextSplitter` | Keeps paragraphs and sentences whole. A good default for most text. | Still unaware of meaning |
+| **Document-structure-based** | The format's own structure (code, Markdown, HTML, …) | `from_language(Language.X)` | Respects functions, classes, and headings | Only for structured formats |
+| **Semantic-meaning-based** | Changes in topic, found with embeddings | `SemanticChunker` | Each chunk covers one idea | Slower, needs an embedding model, and results depend on the model and threshold |
+
+> **Tip:** `RecursiveCharacterTextSplitter` is the usual default. `from_language()` supports about 25 formats, including `PYTHON`, `MARKDOWN`, `JS`, `TS`, `JAVA`, `GO`, `HTML`, and `LATEX`.
+
+#### Semantic chunking — `semantic-meaning-based.py`
+
+The other splitters only look at length or formatting. A paragraph that switches topic halfway through stays in one chunk if it fits the size limit. `SemanticChunker` splits by **meaning** instead:
+
+1. Split the text into sentences
+2. Turn each sentence into an embedding (a vector)
+3. Measure the distance between each pair of neighbouring sentences
+4. Start a new chunk wherever the distance is unusually large, which means the topic changed
+
+```python
+from langchain_experimental.text_splitter import SemanticChunker
+from langchain_ollama import OllamaEmbeddings
+
+splitter = SemanticChunker(
+    embeddings=OllamaEmbeddings(model="mxbai-embed-large"),
+    buffer_size=0,
+    breakpoint_threshold_type="percentile",
+    breakpoint_threshold_amount=80,
+)
+chunks = splitter.split_text(text)
+```
+
+The sample text mixes three unrelated topics (farming, the IPL, and terrorism), and the first two share one paragraph. A length-based splitter can't separate them, but `SemanticChunker` returns exactly **one chunk per topic**:
+
+```
+--- Chunk 1 ---  Farmers were working hard in the fields ... smelled of earth and fresh grass.
+--- Chunk 2 ---  The Indian Premier League (IPL) is the biggest cricket league ...
+--- Chunk 3 ---  Terrorism is a big danger to peace and safety ...
+```
+
+**Key parameters**
+
+| Parameter | What it does |
+|-----------|--------------|
+| `embeddings` | The embedding model that measures meaning. Results vary a lot between models. |
+| `breakpoint_threshold_type` | How a "big jump" is defined: `percentile` (default), `standard_deviation`, `interquartile`, or `gradient` |
+| `breakpoint_threshold_amount` | The cutoff for that type, such as `80` for percentile or `1` for standard deviation. A **lower value gives more, smaller chunks.** |
+| `buffer_size` | How many neighbouring sentences are combined with each sentence before embedding. The default is `1`, which smooths results but can move boundaries by a sentence. `0` compares single sentences. |
+
+> **Note:** semantic chunking is sensitive to the model and threshold. With `qwen3-embedding:0.6b` and the default `buffer_size=1`, the farming/IPL boundary landed one sentence too early. `mxbai-embed-large` with `buffer_size=0` split the topics correctly. Try a few settings on your own data.
+
+#### Token-based splitting — `token-based.py`
+
+LLMs and embedding models count their limits in **tokens**, not characters. A token is roughly 4 characters of English, or about ¾ of a word. Measuring chunks in tokens guarantees they fit the model's limit.
+
+```python
+from langchain_text_splitters import RecursiveCharacterTextSplitter, TokenTextSplitter
+
+# Cuts at exactly N tokens, even mid-sentence
+TokenTextSplitter(encoding_name="cl100k_base", chunk_size=25, chunk_overlap=0)
+
+# The usual choice: keeps paragraphs and sentences whole, but counts tokens
+RecursiveCharacterTextSplitter.from_tiktoken_encoder(
+    encoding_name="cl100k_base", chunk_size=25, chunk_overlap=0
+)
+```
+
+On the sample text (468 characters, 78 tokens):
+
+| Splitter | Chunks | What happens |
+|----------|:------:|--------------|
+| `CharacterTextSplitter` (100 characters) | 5 | Chunks hold 15–17 tokens each. The token count varies with the words used. |
+| `TokenTextSplitter` (25 tokens) | 4 | Exactly 25 tokens per chunk. It cuts mid-sentence and leaves a 3-token scrap ("space programs."). |
+| `from_tiktoken_encoder` (25 tokens) | 4 | Up to 25 tokens per chunk, and the first paragraph's ending stays together as its own chunk |
+
+> **Note:** `cl100k_base` is the tokenizer used by GPT-4 and OpenAI's embedding models (it needs `tiktoken`). For Hugging Face or Ollama models, use `from_huggingface_tokenizer()` with that model's tokenizer for exact counts. `cl100k_base` is still a good estimate.
+
+#### Markdown header splitting — `markdown-header-splitting.py`
+
+`MarkdownHeaderTextSplitter` splits at every heading and stores the headings in each chunk's **metadata**, so you always know which section a chunk came from. That's useful for citing sources and for filtering during retrieval.
+
+```python
+from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
+
+header_splitter = MarkdownHeaderTextSplitter(
+    headers_to_split_on=[("#", "Header 1"), ("##", "Header 2"), ("###", "Header 3")]
+)
+sections = header_splitter.split_text(markdown_text)        # list of Document objects
+
+# Chain a second splitter for sections that are still too long.
+# split_documents() keeps the header metadata on every smaller chunk.
+size_splitter = RecursiveCharacterTextSplitter(chunk_size=120, chunk_overlap=0)
+chunks = size_splitter.split_documents(sections)
+```
+
+Result: 4 sections become 5 chunks. Only the long "Reports" section is split again, and both of its chunks keep the full heading path:
+
+```
+{'Header 1': 'Smart Student Tracker', 'Header 2': 'Features', 'Header 3': 'Reports'}
+  Check whether a student is passing, view class averages, and export a summary report as CSV.
+{'Header 1': 'Smart Student Tracker', 'Header 2': 'Features', 'Header 3': 'Reports'}
+  Reports can be filtered by grade range, age group, or enrolment year, and sorted by any column.
+```
+
+> **`from_language(Language.MARKDOWN)` vs `MarkdownHeaderTextSplitter`:** the first one splits *near* headings to fit a size and returns plain strings. The second splits *at every* heading and records the headings as metadata. Chaining it with a size-based splitter gives you both.
+
+#### Chunk overlap — `chunk-overlap.py`
+
+`chunk_overlap` repeats the end of each chunk at the start of the next one, so context isn't lost at a boundary.
+
+```
+chunk_overlap=0  → 5 chunks
+1. The Eiffel Tower was completed in 1889 for the World's Fair
+2. in Paris. It was designed by the engineering company of
+3. Gustave Eiffel. At first, many artists criticised its
+...
+
+chunk_overlap=20 → 6 chunks
+1. The Eiffel Tower was completed in 1889 for the World's Fair
+2. the World's Fair in Paris. It was designed by the
+3. was designed by the engineering company of Gustave Eiffel.
+...
+```
+
+Without overlap, chunk 2 begins with "in Paris", cut off from the sentence it belongs to. With overlap, "the World's Fair" is repeated, so the chunk makes sense on its own. The cost is more chunks, and some text is stored and embedded twice.
+
+> **Note:** overlap is measured in characters (or tokens) but only whole pieces are repeated. If your pieces are long sentences and the overlap is smaller than a sentence, nothing gets repeated. Overlap shows up when the overlap is larger than the pieces being joined (here, words).
+
+#### Key concepts
+
+- **`chunk_size`**: the maximum size of each chunk, in characters by default
+- **`chunk_overlap`**: text repeated between neighbouring chunks, so context isn't lost at a boundary. Around 10–20% of `chunk_size` is a common start (for example, 500 and 50).
+- **`split_text()`**: string in, list of strings out
+- **`split_documents()`**: `Document` objects in, `Document` objects out, with metadata kept
+- **`create_documents()`**: strings in, `Document` objects out
+- **Chunk size trade-off**: small chunks give precise retrieval but little context. Large chunks give more context, but retrieval is noisier and uses more tokens.
+
 ## Setup
 
 ### 1. Create a virtual environment
@@ -361,6 +522,7 @@ Most of the prompt and output examples use a local model through [Ollama](https:
 ```bash
 ollama pull qwen3:4b-instruct
 ollama pull qwen3-embedding:0.6b     # embedding model for the RAG scripts in 5.langchain-runnables/basics
+ollama pull mxbai-embed-large        # embedding model for semantic chunking in 7.langchain-text-splitting
 ```
 
 ## Running the examples
@@ -394,6 +556,10 @@ cd 6.langchain-document-loaders
 python py-pdf-loader.py
 python json-loader.py
 python wikipedia-loader.py           # needs internet
+
+cd 7.langchain-text-splitting
+python document-structure-based.py
+python semantic-meaning-based.py     # needs: ollama pull mxbai-embed-large
 ```
 
 Open the notebooks in `5.langchain-runnables/custom_runnable/` in Jupyter or VS Code and run the cells from top to bottom.
@@ -402,6 +568,7 @@ Open the notebooks in `5.langchain-runnables/custom_runnable/` in Jupyter or VS 
 
 - **LangChain**: `langchain`, `langchain-core` (LCEL and Runnables), `langchain-community`, `langchain-text-splitters`, `langchain-classic` (legacy chains)
 - **Vector stores**: FAISS (`faiss-cpu`), `InMemoryVectorStore`
+- **Text splitting**: `langchain-text-splitters`, `langchain-experimental` (`SemanticChunker`), `tiktoken` (token counting)
 - **Document loading**: `langchain-community` loaders, `pypdf`, `pymupdf`, `beautifulsoup4`, `jq`, `docx2txt`, `unstructured`, `markdown`, `wikipedia`
 - **Chain visualization**: `grandalf`
 - **Providers**: OpenAI, Anthropic, Google Gemini, Hugging Face, Ollama
