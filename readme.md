@@ -11,6 +11,7 @@ Small, self-contained Python scripts I wrote while learning [LangChain](https://
 | 3 | [`3.langchain-outputs`](3.langchain-outputs) | Structured output (TypedDict, Pydantic, JSON Schema) and output parsers |
 | 4 | [`4.langchain-chains`](4.langchain-chains) | Simple, sequential, parallel, and conditional chains built with LCEL |
 | 5 | [`5.langchain-runnables`](5.langchain-runnables) | Why Runnables exist, a Runnable built from scratch, and LangChain's built-in Runnables |
+| 6 | [`6.langchain-document-loaders`](6.langchain-document-loaders) | Loading text, PDF, CSV, JSON, Word, Markdown, web pages, Wikipedia, and whole directories into `Document` objects; `load()` vs `lazy_load()` |
 
 ### 1. Models — `1.langchain-models/`
 
@@ -194,6 +195,132 @@ LangChain's own Runnables (from `langchain_core.runnables`) for joining componen
 - **Task-specific Runnables** are LangChain's core components with a specific job: `PromptTemplate`, `ChatOllama`, `StrOutputParser`, retrievers, and so on.
 - **Runnable primitives** are the building blocks that connect them: `RunnableSequence`, `RunnableParallel`, `RunnablePassthrough`, `RunnableLambda`, and `RunnableBranch`.
 
+### 6. Document Loaders — `6.langchain-document-loaders/`
+
+Document loaders read data from a source (a text file, PDF, CSV, web page, …) and turn it into a list of LangChain `Document` objects. Each `Document` has:
+
+- `page_content`: the text
+- `metadata`: information about where the text came from, such as the source file and page number
+
+Loaders are the first step of a RAG pipeline: **load → split → embed → store → retrieve**.
+
+#### Core loaders
+
+- `text-loader.py`: `TextLoader` reads `docs/doc.txt` into a single `Document`, then a `prompt | model | parser` chain summarizes it. The file path is built from the script's own folder (`Path(__file__).parent`), so the script works from any directory.
+- `py-pdf-loader.py`: `PyPDFLoader` reads `docs/introduction-to-ai.pdf` and returns **one `Document` per page**. The script prints the page count, content, and metadata.
+- `csv-loader.py`: `CSVLoader` reads `docs/sample.csv` and returns **one `Document` per row**, with `page_content` written as `column: value` lines and the row number in `metadata`
+- `webbase-loader.py`: `WebBaseLoader(web_path=url)` fetches a web page (the Wikipedia article on LangChain), and a chain summarizes it
+- `directory-loader.py`: `DirectoryLoader` loads every file in a folder that matches a glob pattern (here, all PDFs in `docs/`), using `loader_cls=PyPDFLoader` for each file
+- `directory-loader-lazy.py`: the same loader using `lazy_load()`, which loops over a generator instead of building a list
+- `merge-data-loader.py`: loads **different file types** from one folder by using one `DirectoryLoader` per type (PDF and TXT) and joining the results
+
+#### More loaders worth knowing
+
+| Script | Loader | Loads | Output |
+|--------|--------|-------|--------|
+| `json-loader.py` | `JSONLoader` | `docs/sample.json` | One `Document` per item picked by `jq_schema`. Shown three ways: one field only, a field plus metadata (`content_key` + `metadata_func`), and the whole object (`text_content=False`). |
+| `docx-loader.py` | `Docx2txtLoader` | `docs/sample.docx` | The whole Word file as **one** plain-text `Document`, then a chain answers a question about the policy |
+| `markdown-loader.py` | `UnstructuredMarkdownLoader` | `docs/sample.md` | `mode='single'` gives one `Document`. `mode='elements'` gives one per heading, paragraph, list item, or table, labelled in `metadata['category']`. |
+| `pymupdf-loader.py` | `PyMuPDFLoader` | `docs/introduction-to-ai.pdf` | One `Document` per page. The script also times it against `PyPDFLoader`: PyMuPDF is about 2× faster and returns more metadata. |
+| `wikipedia-loader.py` | `WikipediaLoader` | Wikipedia search results | One `Document` per article, with `title`, `source` URL, and `summary` in the metadata (needs internet) |
+
+#### Sample files — `docs/`
+
+| File | Contents | Used by |
+|------|----------|---------|
+| `doc.txt` | A poem | `text-loader.py`, `merge-data-loader.py` |
+| `introduction-to-ai.pdf` | A 44-page AI guide | PDF, directory, and merge loaders |
+| `sample.csv` | 15 fictional employees | `csv-loader.py` |
+| `sample.json` | 5 fictional products with reviews | `json-loader.py` |
+| `sample.docx` | A fictional remote work policy | `docx-loader.py` |
+| `sample.md` | A short RAG explainer with headings, lists, and a table | `markdown-loader.py` |
+
+```python
+from langchain_community.document_loaders import PyPDFLoader
+
+docs = PyPDFLoader('docs/introduction-to-ai.pdf').load()
+print(len(docs))            # number of pages
+print(docs[0].page_content) # text of page 1
+print(docs[0].metadata)     # e.g. {'source': ..., 'page': 0, ...}
+```
+
+#### Choosing a PDF loader
+
+| Use case | Recommended loader |
+|----------|--------------------|
+| Simple, clean PDFs | `PyPDFLoader` |
+| PDFs with tables or columns | `PDFPlumberLoader` |
+| Scanned or image PDFs | `UnstructuredPDFLoader` or `AmazonTextractPDFLoader` |
+| Layout and image data needed | `PyMuPDFLoader` |
+| Best structure extraction | `UnstructuredPDFLoader` |
+
+> **Note:** each loader needs its own package. `PyPDFLoader` uses `pypdf` (already in `requirements.txt`). The others need `pdfplumber`, `pymupdf`, `unstructured`, or `boto3` (for Amazon Textract).
+
+#### DirectoryLoader and glob patterns
+
+`DirectoryLoader` loads many files from a directory (folder) at once. The `glob` argument chooses which files to load, and `loader_cls` chooses the loader used for each file.
+
+```python
+from langchain_community.document_loaders import DirectoryLoader, PyPDFLoader
+
+loader = DirectoryLoader(
+    path='docs',
+    glob='*.pdf',
+    loader_cls=PyPDFLoader
+)
+```
+
+| Glob pattern | What it loads |
+|--------------|---------------|
+| `"**/*.txt"` | All `.txt` files in all subfolders |
+| `"*.pdf"` | All `.pdf` files in the root directory |
+| `"data/*.csv"` | All `.csv` files in the `data/` folder |
+| `"**/*"` | All files (any type, all folders) |
+
+`**` means a recursive search through subfolders.
+
+#### `load()` vs `lazy_load()`
+
+| | `load()` | `lazy_load()` |
+|--|----------|---------------|
+| **Loading style** | Eager loading: everything at once | Lazy loading: on demand |
+| **Returns** | A **list** of `Document` objects | A **generator** of `Document` objects |
+| **Memory** | Loads all documents into memory immediately | Fetches documents one at a time, as needed |
+| **Best when** | There are few documents, or you want everything loaded upfront | You have large documents or lots of files, or want to stream processing (such as chunking and embedding) without using much memory |
+
+```python
+# Eager: a list, so len() and indexing work
+docs = loader.load()
+print(len(docs), docs[0].metadata)
+
+# Lazy: a generator, so loop over it
+for doc in loader.lazy_load():
+    print(doc.metadata)
+```
+
+> **Note:** a generator has no `len()` and can't be indexed (`docs[0]`). Use `load()` for that, or wrap the generator in `list(...)`, which loads everything and loses the memory benefit.
+
+#### Loading several file types from one folder
+
+A single `DirectoryLoader` uses only one `loader_cls`. To load mixed formats, create one loader per file type and combine their results:
+
+```python
+pdf_loader = DirectoryLoader('docs', glob='**/*.pdf', loader_cls=PyPDFLoader)
+txt_loader = DirectoryLoader('docs', glob='**/*.txt', loader_cls=TextLoader,
+                             loader_kwargs={'encoding': 'utf-8'})
+
+# Option 1: join the lists
+docs = pdf_loader.load() + txt_loader.load()
+
+# Option 2: MergedDataLoader, which also supports lazy_load()
+from langchain_community.document_loaders.merge import MergedDataLoader
+loader = MergedDataLoader(loaders=[pdf_loader, txt_loader])
+for doc in loader.lazy_load():
+    print(doc.metadata['source'])
+```
+
+`loader_kwargs` passes arguments (such as `encoding`) to the loader used for each file.
+
 ## Setup
 
 ### 1. Create a virtual environment
@@ -262,6 +389,11 @@ python pdf_reader.py
 
 cd 5.langchain-runnables/task-specific-runnables
 python runnable_branch.py
+
+cd 6.langchain-document-loaders
+python py-pdf-loader.py
+python json-loader.py
+python wikipedia-loader.py           # needs internet
 ```
 
 Open the notebooks in `5.langchain-runnables/custom_runnable/` in Jupyter or VS Code and run the cells from top to bottom.
@@ -270,6 +402,7 @@ Open the notebooks in `5.langchain-runnables/custom_runnable/` in Jupyter or VS 
 
 - **LangChain**: `langchain`, `langchain-core` (LCEL and Runnables), `langchain-community`, `langchain-text-splitters`, `langchain-classic` (legacy chains)
 - **Vector stores**: FAISS (`faiss-cpu`), `InMemoryVectorStore`
+- **Document loading**: `langchain-community` loaders, `pypdf`, `pymupdf`, `beautifulsoup4`, `jq`, `docx2txt`, `unstructured`, `markdown`, `wikipedia`
 - **Chain visualization**: `grandalf`
 - **Providers**: OpenAI, Anthropic, Google Gemini, Hugging Face, Ollama
 - **Embeddings and similarity**: `sentence-transformers`, `scikit-learn`, `numpy`

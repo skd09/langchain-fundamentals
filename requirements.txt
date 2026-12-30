@@ -3,6 +3,14 @@ langchain
 langchain-core
 langchain-classic
 langchain-text-splitters
+pypdf
+beautifulsoup4
+jq
+docx2txt
+pymupdf
+wikipedia
+unstructured
+markdown
 
 # Langchain Community
 langchain-community

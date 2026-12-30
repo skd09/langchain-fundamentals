@@ -1,0 +1,46 @@
+{
+  "store": "TechNova Electronics",
+  "updated": "2026-12-29",
+  "products": [
+    {
+      "id": 101,
+      "name": "Nova X1 Smartphone",
+      "category": "Phones",
+      "price": 899,
+      "rating": 4.5,
+      "review": "Great camera and battery life, but it gets warm while gaming."
+    },
+    {
+      "id": 102,
+      "name": "AeroBook 14 Laptop",
+      "category": "Laptops",
+      "price": 1299,
+      "rating": 4.7,
+      "review": "Lightweight, fast, and the keyboard is a joy to type on."
+    },
+    {
+      "id": 103,
+      "name": "PulseBuds Pro",
+      "category": "Audio",
+      "price": 199,
+      "rating": 4.2,
+      "review": "Excellent noise cancellation; the case feels a little cheap."
+    },
+    {
+      "id": 104,
+      "name": "Vista 27 Monitor",
+      "category": "Monitors",
+      "price": 349,
+      "rating": 4.4,
+      "review": "Sharp 4K panel with accurate colours. The stand wobbles slightly."
+    },
+    {
+      "id": 105,
+      "name": "Orbit Smartwatch",
+      "category": "Wearables",
+      "price": 249,
+      "rating": 3.9,
+      "review": "Good fitness tracking, but battery lasts only a day and a half."
+    }
+  ]
+}
