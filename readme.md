@@ -10,6 +10,7 @@ Small, self-contained Python scripts I wrote while learning [LangChain](https://
 | 2 | [`2.langchain-prompts`](2.langchain-prompts) | Prompt templates, chat messages, chat history, and a Streamlit UI |
 | 3 | [`3.langchain-outputs`](3.langchain-outputs) | Structured output (TypedDict, Pydantic, JSON Schema) and output parsers |
 | 4 | [`4.langchain-chains`](4.langchain-chains) | Simple, sequential, parallel, and conditional chains built with LCEL |
+| 5 | [`5.langchain-runnables`](5.langchain-runnables) | Why Runnables exist, a Runnable built from scratch, and LangChain's built-in Runnables |
 
 ### 1. Models — `1.langchain-models/`
 
@@ -132,6 +133,67 @@ Conditional:  classifier ─→ positive? → positive-response chain
 
 > **Tip:** every script ends with `chain.get_graph().print_ascii()`, which prints the chain's structure in the terminal. It needs the `grandalf` package, which is already in `requirements.txt`.
 
+### 5. Runnables — `5.langchain-runnables/`
+
+A **Runnable** is LangChain's standard unit of work. Prompts, models, parsers, retrievers, and chains all share the same interface (`invoke`, `batch`, `stream`), so any Runnable can be connected to any other. This folder shows the problem Runnables solve, builds one from scratch, and then uses LangChain's built-in Runnables.
+
+#### 5.1 The problem — `basics/`
+
+Before Runnables, every component had its own method (`format`, `predict`, `run`, `get_relevant_documents`, …), and LangChain shipped a separate, hard-wired chain class for each use case. These scripts show that "old way":
+
+- `simple_llm_app.py` / `runnable_demo.py`: format a prompt by hand with `prompt.format()`, then call the LLM
+- `llm_chain.py`: the legacy `LLMChain` class (from `langchain-classic`) that joins a prompt and an LLM
+- `pdf_reader.py`: a manual RAG pipeline: load `docs.txt` → split into chunks → embed with `OllamaEmbeddings` → store in **FAISS** → retrieve → build the prompt by hand → ask the LLM
+- `retrieval_qa_chain.py`: the same pipeline using the legacy `RetrievalQA` chain
+- `retrieval_qa_chain_improved.py`: `RetrievalQA` with an `InMemoryVectorStore` instead of FAISS, so there's no extra dependency
+- `docs.txt`: a sample document (a fictional project report) used by the RAG scripts
+
+#### 5.2 Building a Runnable from scratch — `custom_runnable/`
+
+Two notebooks rebuild LangChain's core idea in plain Python, with fake components:
+
+- `langchain_chains.ipynb`: a `FakeLLM`, `FakePromptTemplate`, and `FakeLLMChain`. Each class has its own method name (`predict`, `format`, `run`), so they don't fit together easily.
+- `langchain_chains_with_runnable.ipynb`: the fix. An abstract `Runnable` base class makes every component implement `invoke()`. A `RunnableConnector` then runs a list of Runnables in order, passing each output to the next step. Because the connector is itself a Runnable, chains can be nested inside other chains (`final_chain = RunnableConnector([chain1, chain2])`).
+
+```python
+class Runnable(ABC):
+    @abstractmethod
+    def invoke(self, input_data): ...
+
+class RunnableConnector(Runnable):
+    def invoke(self, input_data):
+        for runnable in self.runnable_list:
+            input_data = runnable.invoke(input_data)   # output of one → input of next
+        return input_data
+```
+
+#### 5.3 Built-in Runnables — `task-specific-runnables/`
+
+LangChain's own Runnables (from `langchain_core.runnables`) for joining components:
+
+- `runnable_sequence_single_prompt.py`: `RunnableSequence(prompt, model, parser)`, which runs steps in order
+- `runnable_sequence_multi_prompt.py`: a longer sequence: write a joke, then explain it
+- `runnable_parallel.py`: `RunnableParallel` writes a tweet and a LinkedIn post from the same topic at once
+- `runnable_pass_through.py`: `RunnablePassthrough` returns its input unchanged, so the original joke is kept next to its explanation
+- `runnable_lambda.py`: `RunnableLambda` turns a Python function (a word counter) into a Runnable
+- `runnable_branch.py`: `RunnableBranch` summarizes the report only if it's longer than 500 words, and otherwise passes it through
+- `LCEL.py`: the same as `RunnableSequence`, written with the `|` operator: `prompt | model | parser`
+
+| Runnable | What it does | Example |
+|----------|--------------|---------|
+| `RunnableSequence` | Runs steps one after another | `RunnableSequence(prompt, model, parser)` |
+| `RunnableParallel` | Runs several steps on the same input and returns a dict | `RunnableParallel({'a': chain1, 'b': chain2})` |
+| `RunnablePassthrough` | Returns its input unchanged | Keeps the original value next to processed ones |
+| `RunnableLambda` | Wraps a Python function | `RunnableLambda(lambda x: len(x.split()))` |
+| `RunnableBranch` | Runs the first branch whose condition is true | `RunnableBranch((cond, chain), default)` |
+
+> **LCEL:** `prompt | model | parser` is shorthand for `RunnableSequence(prompt, model, parser)`. The `|` operator works because every component is a Runnable.
+
+**Task-specific vs. primitive Runnables**
+
+- **Task-specific Runnables** are LangChain's core components with a specific job: `PromptTemplate`, `ChatOllama`, `StrOutputParser`, retrievers, and so on.
+- **Runnable primitives** are the building blocks that connect them: `RunnableSequence`, `RunnableParallel`, `RunnablePassthrough`, `RunnableLambda`, and `RunnableBranch`.
+
 ## Setup
 
 ### 1. Create a virtual environment
@@ -146,7 +208,6 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 ```bash
 pip install -r requirements.txt
 pip install streamlit            # needed for the Streamlit apps in 2.langchain-prompts
-pip install langchain-classic    # needed for structured-output-parser.py
 ```
 
 ### 3. Add your API keys
@@ -172,11 +233,12 @@ Most of the prompt and output examples use a local model through [Ollama](https:
 
 ```bash
 ollama pull qwen3:4b-instruct
+ollama pull qwen3-embedding:0.6b     # embedding model for the RAG scripts in 5.langchain-runnables/basics
 ```
 
 ## Running the examples
 
-Run a script from inside its own folder. Some scripts read files with relative paths, such as `template.json` and `chat_history.txt`.
+Run a script from inside its own folder. Some scripts read files with relative paths, such as `template.json`, `chat_history.txt`, and `docs.txt`.
 
 ```bash
 cd 1.langchain-models/2.chat-models
@@ -194,11 +256,20 @@ python pydantic-output-parser.py
 
 cd 4.langchain-chains
 python parallel-chain.py
+
+cd 5.langchain-runnables/basics
+python pdf_reader.py
+
+cd 5.langchain-runnables/task-specific-runnables
+python runnable_branch.py
 ```
+
+Open the notebooks in `5.langchain-runnables/custom_runnable/` in Jupyter or VS Code and run the cells from top to bottom.
 
 ## Tech Stack
 
-- **LangChain**: `langchain`, `langchain-core` (LCEL and Runnables)
+- **LangChain**: `langchain`, `langchain-core` (LCEL and Runnables), `langchain-community`, `langchain-text-splitters`, `langchain-classic` (legacy chains)
+- **Vector stores**: FAISS (`faiss-cpu`), `InMemoryVectorStore`
 - **Chain visualization**: `grandalf`
 - **Providers**: OpenAI, Anthropic, Google Gemini, Hugging Face, Ollama
 - **Embeddings and similarity**: `sentence-transformers`, `scikit-learn`, `numpy`

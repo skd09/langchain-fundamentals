@@ -2,6 +2,11 @@
 langchain
 langchain-core
 langchain-classic
+langchain-text-splitters
+
+# Langchain Community
+langchain-community
+faiss-cpu
 
 # OpenAI Integration
 langchain-openai

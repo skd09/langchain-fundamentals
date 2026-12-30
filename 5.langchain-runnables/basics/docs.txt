@@ -1,0 +1,15 @@
+Title: Project Aurora - Q4 Engineering & Product Summary
+
+Executive Overview
+Project Aurora is an internal knowledge-assistant platform designed to help engineering and support teams quickly search technical documentation, incident postmortems, and onboarding guides. During Q4, the team transitioned the retrieval pipeline from keyword-based search to semantic vector search using local embeddings and FAISS.
+
+Key Takeaways & Results
+1. Faster Information Retrieval: Average search time for engineers looking up runbooks dropped by 62%, going from 4.5 minutes down to 1.7 minutes per query.
+2. Higher Answer Accuracy: Combining semantic chunking (500 characters with a 50-character overlap) with local embedding models improved first-try answer relevance from 68% to 91%.
+3. Zero Cloud API Costs: Running lightweight open-weights models locally via Ollama eliminated external token fees and ensured proprietary source code and internal logs never left the company network.
+4. Remaining Bottlenecks: Very large PDF tables and multi-column diagrams still lose formatting during plain-text extraction, leading to occasional incomplete answers on hardware specification queries.
+
+Next Steps for Q1
+- Add hybrid search (combining BM25 keyword matching with dense vector retrieval) to improve exact error-code lookups.
+- Upgrade the document ingestion pipeline to preserve table structures in Markdown before chunking.
+- Introduce automated evaluation benchmarks to track retrieval precision across 200 test questions.
